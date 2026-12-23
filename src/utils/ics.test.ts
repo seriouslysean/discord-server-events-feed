@@ -416,10 +416,10 @@ describe("DST-safe recurrence", () => {
       listed: ["20251201T040000/20251201T070000", "20251208T040000/20251208T060000"],
     },
     {
-      name: "a cancellation counts when the series starts between two seconds",
-      first: "2025-11-03T09:00:00.250Z",
-      exception: { original: "2025-12-01T09:00:00.250Z", canceled: true },
-      listed: ["20251208T040000/20251208T060000"],
+      name: "a cancellation counts when the series starts in the hour that happens twice",
+      first: "2026-11-01T06:30:00.250Z",
+      exception: { original: "2026-11-01T06:30:00.250Z", canceled: true },
+      listed: ["20261108T013000/20261108T033000"],
     },
   ])("$name", ({ first = "2025-11-03T09:00:00.000Z", exception, listed }) => {
     const ics = generateICS({

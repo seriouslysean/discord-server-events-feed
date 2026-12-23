@@ -130,7 +130,7 @@ const foldLine = (line: string): string => {
 
 // A snowflake's upper bits are milliseconds since the start of 2015.
 const DISCORD_EPOCH_MS = 1_420_070_400_000n;
-const HOUR_MS = 3_600_000;
+const EXCEPTION_SLACK_MS = 2 * 3_600_000;
 const snowflakeToMs = (id: string): number => Number((BigInt(id) >> 22n) + DISCORD_EPOCH_MS);
 
 const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): EventOccurrence[] => {
@@ -205,13 +205,14 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
     };
   };
 
-  // An exception changes only the occurrence that originally started at its time. Up to an hour
-  // apart still matches: the expansion drops milliseconds, and when clocks go back a local time
-  // happens twice. Occurrences are at least a day apart.
+  // An exception changes only the occurrence that originally started at its time. Two hours of
+  // slack: the expansion drops milliseconds, and when clocks go back a local time happens twice.
+  // Occurrences are at least a day apart.
   const findException = (regularStart: Date): DiscordEventException | undefined =>
     event.guild_scheduled_event_exceptions?.find(
       (exception) =>
-        Math.abs(snowflakeToMs(exception.event_exception_id) - regularStart.getTime()) <= HOUR_MS,
+        Math.abs(snowflakeToMs(exception.event_exception_id) - regularStart.getTime()) <=
+        EXCEPTION_SLACK_MS,
     );
 
   const toOccurrence = (

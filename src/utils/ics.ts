@@ -130,6 +130,7 @@ const foldLine = (line: string): string => {
 
 // A snowflake's upper bits are milliseconds since the start of 2015.
 const DISCORD_EPOCH_MS = 1_420_070_400_000n;
+const HOUR_MS = 3_600_000;
 const snowflakeToMs = (id: string): number => Number((BigInt(id) >> 22n) + DISCORD_EPOCH_MS);
 
 const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): EventOccurrence[] => {
@@ -204,13 +205,14 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
     };
   };
 
-  // Keyed by the original start time, so an exception changes only its own occurrence.
-  const exceptions = new Map<number, DiscordEventException>(
-    (event.guild_scheduled_event_exceptions ?? []).map((exception) => [
-      snowflakeToMs(exception.event_exception_id),
-      exception,
-    ]),
-  );
+  // An exception changes only the occurrence that originally started at its time. Up to an hour
+  // apart still matches: the expansion drops milliseconds, and when clocks go back a local time
+  // happens twice. Occurrences are at least a day apart.
+  const findException = (regularStart: Date): DiscordEventException | undefined =>
+    event.guild_scheduled_event_exceptions?.find(
+      (exception) =>
+        Math.abs(snowflakeToMs(exception.event_exception_id) - regularStart.getTime()) <= HOUR_MS,
+    );
 
   const toOccurrence = (
     regularStart: Date,
@@ -219,9 +221,12 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
     const start = exception?.scheduled_start_time
       ? new Date(exception.scheduled_start_time)
       : regularStart;
+    const end = exception?.scheduled_end_time
+      ? new Date(exception.scheduled_end_time)
+      : new Date(start.getTime() + duration);
     return {
       startDate: formatDateToICS(start),
-      endDate: formatDateToICS(new Date(start.getTime() + duration)),
+      endDate: formatDateToICS(end),
       dtstamp: formatUTCToICS(start),
       isException: Boolean(exception),
       exceptionId: exception?.event_exception_id,
@@ -234,7 +239,7 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
 
   // Fast-forward to the first occurrence at or after now, keeping any that was moved to later.
   while (currentInstant < now) {
-    const exception = exceptions.get(currentInstant.getTime());
+    const exception = findException(currentInstant);
     if (
       exception?.scheduled_start_time &&
       !exception.is_canceled &&
@@ -247,7 +252,7 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
   }
 
   for (let i = 0; i < config.calendar.maxRruleEvents; i++) {
-    const exception = exceptions.get(currentInstant.getTime());
+    const exception = findException(currentInstant);
     // A canceled occurrence must not appear in the feed at all.
     if (!exception?.is_canceled) occurrences.push(toOccurrence(currentInstant, exception));
     currentParts = advanceParts(currentParts);

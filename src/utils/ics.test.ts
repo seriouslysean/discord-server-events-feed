@@ -397,40 +397,43 @@ describe("DST-safe recurrence", () => {
   it.each([
     {
       name: "a past cancellation leaves the next occurrence in the feed",
-      exception: { original: "2025-11-24T09:00:00.000Z", start: null, canceled: true },
-      starts: ["20251201T040000", "20251208T040000"],
+      exception: { original: "2025-11-24T09:00:00.000Z", canceled: true },
+      listed: ["20251201T040000/20251201T060000", "20251208T040000/20251208T060000"],
     },
     {
       name: "an occurrence moved from the past to the future is listed at its new time",
-      exception: {
-        original: "2025-11-24T09:00:00.000Z",
-        start: "2025-12-03T09:00:00.000Z",
-        canceled: false,
-      },
-      starts: ["20251203T040000", "20251201T040000", "20251208T040000"],
+      exception: { original: "2025-11-24T09:00:00.000Z", start: "2025-12-03T09:00:00.000Z" },
+      listed: ["20251203T040000/20251203T060000", "20251201T040000/20251201T060000"],
     },
     {
       name: "a moved occurrence replaces the one it was, not the nearest one",
-      exception: {
-        original: "2025-12-01T09:00:00.000Z",
-        start: "2025-12-07T09:00:00.000Z",
-        canceled: false,
-      },
-      starts: ["20251207T040000", "20251208T040000"],
+      exception: { original: "2025-12-01T09:00:00.000Z", start: "2025-12-07T09:00:00.000Z" },
+      listed: ["20251207T040000/20251207T060000", "20251208T040000/20251208T060000"],
     },
-  ])("$name", ({ exception, starts }) => {
+    {
+      name: "an occurrence made longer ends at its new time",
+      exception: { original: "2025-12-01T09:00:00.000Z", end: "2025-12-01T12:00:00.000Z" },
+      listed: ["20251201T040000/20251201T070000", "20251208T040000/20251208T060000"],
+    },
+    {
+      name: "a cancellation counts when the series starts between two seconds",
+      first: "2025-11-03T09:00:00.250Z",
+      exception: { original: "2025-12-01T09:00:00.250Z", canceled: true },
+      listed: ["20251208T040000/20251208T060000"],
+    },
+  ])("$name", ({ first = "2025-11-03T09:00:00.000Z", exception, listed }) => {
     const ics = generateICS({
       events: [
         createMockEvent({
-          recurrence_rule: { start: "2025-11-03T09:00:00.000Z", frequency: 2, interval: 1 },
+          recurrence_rule: { start: first, frequency: 2, interval: 1 },
           guild_scheduled_event_exceptions: [
             {
               event_exception_id: exceptionIdFor(exception.original),
               event_id: "event-id",
               guild_id: TEST_GUILD_ID,
-              scheduled_start_time: exception.start,
-              scheduled_end_time: null,
-              is_canceled: exception.canceled,
+              scheduled_start_time: exception.start ?? null,
+              scheduled_end_time: exception.end ?? null,
+              is_canceled: exception.canceled ?? false,
             },
           ],
         }),
@@ -441,8 +444,8 @@ describe("DST-safe recurrence", () => {
       now: TEST_NOW,
     });
 
-    const listed = [...ics.matchAll(/DTSTART;TZID=America\/New_York:(\S+)/g)].map((m) => m[1]);
-    expect(listed.slice(0, starts.length)).toEqual(starts);
+    const times = [...ics.matchAll(/DTSTART;TZID=\S+?:(\S+)\s+DTEND;TZID=\S+?:(\S+)/g)];
+    expect(times.slice(0, listed.length).map((m) => `${m[1]}/${m[2]}`)).toEqual(listed);
   });
 
   it("warns when a recurrence uses an unsupported field (multi-day by_weekday)", () => {

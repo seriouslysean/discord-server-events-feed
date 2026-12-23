@@ -47,6 +47,10 @@ const createMockEvent = (overrides: Partial<DiscordEvent> = {}): DiscordEvent =>
   ...overrides,
 });
 
+// An exception's id is a snowflake of the occurrence's original start time.
+const exceptionIdFor = (originalStart: string): string =>
+  ((BigInt(Date.parse(originalStart)) - 1_420_070_400_000n) << 22n).toString();
+
 describe("generateICS", () => {
   it("should generate a valid ICS file for a single event", () => {
     const event = createMockEvent({
@@ -97,6 +101,7 @@ describe("generateICS", () => {
     });
 
     expect(icsContent).toContain("LOCATION:https://example.com/meeting");
+    expect(icsContent).toContain("URL:https://discord.com/events/guild123/event-id");
   });
 
   it("should generate future recurring events starting from now", () => {
@@ -365,11 +370,11 @@ describe("DST-safe recurrence", () => {
       },
       guild_scheduled_event_exceptions: [
         {
-          event_exception_id: "exc-1",
+          event_exception_id: exceptionIdFor("2025-12-08T09:00:00.000Z"),
           event_id: "event-id",
           guild_id: TEST_GUILD_ID,
-          scheduled_start_time: "2025-12-08T09:00:00.000Z",
-          scheduled_end_time: "2025-12-08T10:00:00.000Z",
+          scheduled_start_time: null,
+          scheduled_end_time: null,
           is_canceled: true,
         },
       ],
@@ -387,6 +392,60 @@ describe("DST-safe recurrence", () => {
     const count = (ics.match(/BEGIN:VEVENT/g) || []).length;
     expect(count).toBe(14);
     expect(ics).not.toContain("DTSTART;TZID=America/New_York:20251208");
+  });
+
+  it.each([
+    {
+      name: "a past cancellation leaves the next occurrence in the feed",
+      exception: { original: "2025-11-24T09:00:00.000Z", canceled: true },
+      listed: ["20251201T040000/20251201T060000", "20251208T040000/20251208T060000"],
+    },
+    {
+      name: "an occurrence moved from the past to the future is listed at its new time",
+      exception: { original: "2025-11-24T09:00:00.000Z", start: "2025-12-03T09:00:00.000Z" },
+      listed: ["20251203T040000/20251203T060000", "20251201T040000/20251201T060000"],
+    },
+    {
+      name: "a moved occurrence replaces the one it was, not the nearest one",
+      exception: { original: "2025-12-01T09:00:00.000Z", start: "2025-12-07T09:00:00.000Z" },
+      listed: ["20251207T040000/20251207T060000", "20251208T040000/20251208T060000"],
+    },
+    {
+      name: "an occurrence made longer ends at its new time",
+      exception: { original: "2025-12-01T09:00:00.000Z", end: "2025-12-01T12:00:00.000Z" },
+      listed: ["20251201T040000/20251201T070000", "20251208T040000/20251208T060000"],
+    },
+    {
+      name: "a cancellation counts when the series starts in the hour that happens twice",
+      first: "2026-11-01T06:30:00.250Z",
+      exception: { original: "2026-11-01T06:30:00.250Z", canceled: true },
+      listed: ["20261108T013000/20261108T033000"],
+    },
+  ])("$name", ({ first = "2025-11-03T09:00:00.000Z", exception, listed }) => {
+    const ics = generateICS({
+      events: [
+        createMockEvent({
+          recurrence_rule: { start: first, frequency: 2, interval: 1 },
+          guild_scheduled_event_exceptions: [
+            {
+              event_exception_id: exceptionIdFor(exception.original),
+              event_id: "event-id",
+              guild_id: TEST_GUILD_ID,
+              scheduled_start_time: exception.start ?? null,
+              scheduled_end_time: exception.end ?? null,
+              is_canceled: exception.canceled ?? false,
+            },
+          ],
+        }),
+      ],
+      guildId: TEST_GUILD_ID,
+      guildName: TEST_GUILD_NAME,
+      channels: { [TEST_CHANNEL_ID]: TEST_CHANNEL_NAME },
+      now: TEST_NOW,
+    });
+
+    const times = [...ics.matchAll(/DTSTART;TZID=\S+?:(\S+)\s+DTEND;TZID=\S+?:(\S+)/g)];
+    expect(times.slice(0, listed.length).map((m) => `${m[1]}/${m[2]}`)).toEqual(listed);
   });
 
   it("warns when a recurrence uses an unsupported field (multi-day by_weekday)", () => {

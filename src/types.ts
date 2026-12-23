@@ -47,10 +47,12 @@ export interface DiscordEvent {
 }
 
 export interface DiscordEventException {
+  /** A snowflake of the start time the occurrence had before the exception. */
   event_exception_id: string;
   event_id: string;
   guild_id: string;
-  scheduled_start_time: string;
-  scheduled_end_time: string;
+  /** The new time, or null when the exception doesn't change it. */
+  scheduled_start_time: string | null;
+  scheduled_end_time: string | null;
   is_canceled: boolean;
 }

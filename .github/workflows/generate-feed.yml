@@ -50,6 +50,11 @@ jobs:
       - name: Detect change
         id: diff
         run: |
+          # No events means no feed file: keep what is published.
+          if [ ! -f dist/events.ics ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Derive the published Pages URL from the repo so forks/renames work.
           URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/events.ics"
           curl -fsSL "$URL" -o prev.ics || true

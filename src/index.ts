@@ -37,7 +37,7 @@ const main = async (): Promise<void> => {
   });
   // A calendar needs at least one component (RFC 5545 §3.6), so a feed whose occurrences are all
   // canceled is handled like a server without events.
-  if (!icsContent.includes("BEGIN:VEVENT")) {
+  if (!/^BEGIN:VEVENT/m.test(icsContent)) {
     logger.info("No events left to publish.");
     return;
   }

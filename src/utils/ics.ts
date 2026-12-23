@@ -128,6 +128,10 @@ const foldLine = (line: string): string => {
   return segments.map((segment, index) => (index === 0 ? segment : ` ${segment}`)).join(LINE_BREAK);
 };
 
+// A snowflake's upper bits are milliseconds since the start of 2015.
+const DISCORD_EPOCH_MS = 1_420_070_400_000n;
+const snowflakeToMs = (id: string): number => Number((BigInt(id) >> 22n) + DISCORD_EPOCH_MS);
+
 const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): EventOccurrence[] => {
   const startTime = new Date(event.scheduled_start_time).getTime();
   const endTime = event.scheduled_end_time ? new Date(event.scheduled_end_time).getTime() : null;
@@ -200,51 +204,54 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
     };
   };
 
-  let currentParts = getLocalParts(new Date(event.recurrence_rule.start), timezone);
-  let currentInstant = localPartsToInstant(currentParts, timezone);
+  // Keyed by the original start time, so an exception changes only its own occurrence.
+  const exceptions = new Map<number, DiscordEventException>(
+    (event.guild_scheduled_event_exceptions ?? []).map((exception) => [
+      snowflakeToMs(exception.event_exception_id),
+      exception,
+    ]),
+  );
 
-  // Fast-forward to first occurrence at or after today
-  while (currentInstant < now) {
-    currentParts = advanceParts(currentParts);
-    currentInstant = localPartsToInstant(currentParts, timezone);
-  }
-
-  // Generate future occurrences
-  const regularOccurrences: Date[] = [];
-  while (regularOccurrences.length < config.calendar.maxRruleEvents) {
-    regularOccurrences.push(currentInstant);
-    currentParts = advanceParts(currentParts);
-    currentInstant = localPartsToInstant(currentParts, timezone);
-  }
-
-  // Map exceptions by their closest regular occurrence
-  const exceptions = new Map<number, DiscordEventException>();
-  if (event.guild_scheduled_event_exceptions) {
-    for (const exception of event.guild_scheduled_event_exceptions) {
-      const exceptionDate = new Date(exception.scheduled_start_time);
-      const closestDate = regularOccurrences.reduce((closest, date) => {
-        const currentDiff = Math.abs(date.getTime() - exceptionDate.getTime());
-        const closestDiff = Math.abs(closest.getTime() - exceptionDate.getTime());
-        return currentDiff < closestDiff ? date : closest;
-      });
-      exceptions.set(closestDate.getTime(), exception);
-    }
-  }
-
-  // Generate final occurrences, applying any matching exception's rescheduled time.
-  const occurrences: EventOccurrence[] = [];
-  for (const regularDate of regularOccurrences) {
-    const exception = exceptions.get(regularDate.getTime());
-    // A canceled occurrence must not appear in the feed at all.
-    if (exception?.is_canceled) continue;
-    const start = exception ? new Date(exception.scheduled_start_time) : regularDate;
-    occurrences.push({
+  const toOccurrence = (
+    regularStart: Date,
+    exception: DiscordEventException | undefined,
+  ): EventOccurrence => {
+    const start = exception?.scheduled_start_time
+      ? new Date(exception.scheduled_start_time)
+      : regularStart;
+    return {
       startDate: formatDateToICS(start),
       endDate: formatDateToICS(new Date(start.getTime() + duration)),
       dtstamp: formatUTCToICS(start),
       isException: Boolean(exception),
       exceptionId: exception?.event_exception_id,
-    });
+    };
+  };
+
+  let currentParts = getLocalParts(new Date(event.recurrence_rule.start), timezone);
+  let currentInstant = localPartsToInstant(currentParts, timezone);
+  const occurrences: EventOccurrence[] = [];
+
+  // Fast-forward to the first occurrence at or after now, keeping any that was moved to later.
+  while (currentInstant < now) {
+    const exception = exceptions.get(currentInstant.getTime());
+    if (
+      exception?.scheduled_start_time &&
+      !exception.is_canceled &&
+      new Date(exception.scheduled_start_time) >= now
+    ) {
+      occurrences.push(toOccurrence(currentInstant, exception));
+    }
+    currentParts = advanceParts(currentParts);
+    currentInstant = localPartsToInstant(currentParts, timezone);
+  }
+
+  for (let i = 0; i < config.calendar.maxRruleEvents; i++) {
+    const exception = exceptions.get(currentInstant.getTime());
+    // A canceled occurrence must not appear in the feed at all.
+    if (!exception?.is_canceled) occurrences.push(toOccurrence(currentInstant, exception));
+    currentParts = advanceParts(currentParts);
+    currentInstant = localPartsToInstant(currentParts, timezone);
   }
 
   return occurrences;
@@ -266,7 +273,10 @@ const generateEvent = (
     location = `Channel: ${channels[event.channel_id] || "Unknown Channel"}`;
   }
 
-  const url = `https://discord.com/channels/${guildId}/${event.channel_id}`;
+  // An external event has no channel, so it links to the event itself.
+  const url = event.channel_id
+    ? `https://discord.com/channels/${guildId}/${event.channel_id}`
+    : `https://discord.com/events/${guildId}/${event.id}`;
   // Salt with the event id only — startDate (in the hash) already identifies the
   // occurrence. A window-relative index would change the UID as the window slides.
   const uid = generateEventUID(

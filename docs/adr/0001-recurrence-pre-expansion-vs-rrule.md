@@ -21,7 +21,7 @@ Keep pre-expansion for now. Defer the RRULE migration (tracked in issue #4) unti
 ## Why
 
 - **Pre-expansion is safer for cancellations.** Google Calendar does not reliably honor `EXDATE` in _subscribed_ feeds (documented community reports), so an RRULE + `EXDATE` feed can keep showing canceled occurrences. Pre-expansion sidesteps this by simply omitting canceled occurrences — there is no `EXDATE` to ignore. RRULE is not a clean win; it would trade a working cancellation path for a known client bug.
-- **Reschedules aren't free under RRULE either.** `RECURRENCE-ID` must reference the _original_ occurrence time, which Discord's exception object doesn't provide (only the moved-to time), so some expansion logic would remain.
+- **Reschedules aren't free under RRULE either.** `RECURRENCE-ID` must reference the _original_ occurrence time, which Discord's exception object gives only inside `event_exception_id` (a snowflake of that time, per the community docs at docs.discord.food), so some conversion logic would remain.
 - **Nothing is wrong today.** The only live event is single-day weekly (`by_weekday:[6]`, start on a Sunday), which simple stepping handles correctly. `count`/`end` can't even be set via the Discord API (discord/discord-api-docs#7020).
 - **Correctness here is client behaviour, not spec.** "Supported by RFC 5545" is not the same as "works in a subscribed Apple/Google feed." Shipping RRULE would require fixture testing against real subscriptions first.
 

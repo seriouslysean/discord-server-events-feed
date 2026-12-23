@@ -10,11 +10,6 @@ const main = async (): Promise<void> => {
     fetchScheduledEvents(config.discord.guildId),
   ]);
 
-  if (!events?.length) {
-    logger.info("No events found to process.");
-    return;
-  }
-
   // Resolve all distinct channel names concurrently, degrading per-channel on failure.
   const channelIds = [...new Set(events.map((e) => e.channel_id).filter(Boolean) as string[])];
   const channelEntries = await Promise.all(

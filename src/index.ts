@@ -35,6 +35,12 @@ const main = async (): Promise<void> => {
     guildName,
     channels,
   });
+  // A calendar needs at least one component (RFC 5545 §3.6), so a feed whose occurrences are all
+  // canceled is handled like a server without events.
+  if (!icsContent.includes("BEGIN:VEVENT")) {
+    logger.info("No events left to publish.");
+    return;
+  }
   await saveICSFile(icsContent);
   await copyPublicAssets();
 

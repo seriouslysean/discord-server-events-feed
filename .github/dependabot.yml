@@ -23,6 +23,15 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     groups:
+      # A new formatter version can lay files out differently. When this PR is red, format on its branch and merge it.
+      formatters:
+        patterns: ["oxfmt"]
+        update-types: [minor, patch]
+      # A new linter version can report new problems. When this PR is red, read them.
+      linters:
+        patterns: ["oxlint"]
+        update-types: [minor, patch]
       npm:
         patterns: ["*"]
+        exclude-patterns: ["oxfmt", "oxlint"]
         update-types: [minor, patch]

@@ -53,7 +53,7 @@ npm start
 npm test
 
 # Type check
-npm run type-check
+npm run typecheck
 
 # Lint
 npm run lint

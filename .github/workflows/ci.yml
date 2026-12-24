@@ -44,7 +44,7 @@ jobs:
           check-latest: true
           cache: npm
       - run: npm ci
-      - run: npm run type-check
+      - run: npm run typecheck
 
   test:
     runs-on: ubuntu-latest

@@ -12,16 +12,16 @@ Discord Server Events Feed generates an ICS (iCalendar) file from a Discord serv
 
 Run `just` (or `just --list`) to see every task. Recipes delegate to npm scripts, so `package.json` stays the single source of truth.
 
-| Task                    | just                | npm                                 |
-| ----------------------- | ------------------- | ----------------------------------- |
-| Install (reproducible)  | `just install`      | `npm ci`                            |
-| Lint                    | `just lint`         | `npm run lint` (oxlint)             |
-| Format in place         | `just format`       | `npm run format` (oxfmt)            |
-| Check formatting        | `just format-check` | `npm run format:check`              |
-| Type-check              | `just typecheck`    | `npm run type-check` (tsc --noEmit) |
-| Test                    | `just test`         | `npm test` (vitest run)             |
-| All checks (mirrors CI) | `just check`        | —                                   |
-| Generate feed locally   | `just generate`     | `npm start`                         |
+| Task                    | just                | npm                                |
+| ----------------------- | ------------------- | ---------------------------------- |
+| Install (reproducible)  | `just install`      | `npm ci`                           |
+| Lint                    | `just lint`         | `npm run lint` (oxlint)            |
+| Format in place         | `just format`       | `npm run format` (oxfmt)           |
+| Check formatting        | `just format-check` | `npm run format:check`             |
+| Type-check              | `just typecheck`    | `npm run typecheck` (tsc --noEmit) |
+| Test                    | `just test`         | `npm test` (vitest run)            |
+| All checks (mirrors CI) | `just check`        | —                                  |
+| Generate feed locally   | `just generate`     | `npm start`                        |
 
 `npm start` loads `.env` if present (`--env-file-if-exists`). For machine-readable lint output, use `oxlint --format=json` (or `--format=agent`).
 

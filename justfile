@@ -23,7 +23,7 @@ format-check:
 
 # Type-check with tsc (no emit)
 typecheck:
-    npm run type-check
+    npm run typecheck
 
 # Run the test suite
 test:

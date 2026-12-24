@@ -358,12 +358,43 @@ describe("DST-safe recurrence", () => {
     expect(count).toBe(15);
   });
 
+  it("omits a canceled occurrence (is_canceled exception)", () => {
+    const event = createMockEvent({
+      name: "Cancelable Weekly",
+      scheduled_start_time: "2025-12-01T09:00:00.000Z",
+      scheduled_end_time: "2025-12-01T10:00:00.000Z",
+      recurrence_rule: {
+        start: "2025-12-01T09:00:00.000Z",
+        frequency: 2,
+        interval: 1,
+      },
+      guild_scheduled_event_exceptions: [
+        {
+          event_exception_id: exceptionIdFor("2025-12-08T09:00:00.000Z"),
+          event_id: "event-id",
+          guild_id: TEST_GUILD_ID,
+          scheduled_start_time: null,
+          scheduled_end_time: null,
+          is_canceled: true,
+        },
+      ],
+    });
+
+    const ics = generateICS({
+      events: [event],
+      guildId: TEST_GUILD_ID,
+      guildName: TEST_GUILD_NAME,
+      channels: { [TEST_CHANNEL_ID]: TEST_CHANNEL_NAME },
+      now: TEST_NOW,
+    });
+
+    // 15 regular occurrences minus the one canceled (Dec 8).
+    const count = (ics.match(/BEGIN:VEVENT/g) || []).length;
+    expect(count).toBe(14);
+    expect(ics).not.toContain("DTSTART;TZID=America/New_York:20251208");
+  });
+
   it.each([
-    {
-      name: "a canceled occurrence is left out",
-      exception: { original: "2025-12-08T09:00:00.000Z", canceled: true },
-      listed: ["20251201T040000/20251201T060000", "20251215T040000/20251215T060000"],
-    },
     {
       name: "a past cancellation leaves the next occurrence in the feed",
       exception: { original: "2025-11-24T09:00:00.000Z", canceled: true },

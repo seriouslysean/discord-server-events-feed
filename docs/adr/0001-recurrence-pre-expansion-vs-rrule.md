@@ -30,4 +30,4 @@ Keep pre-expansion for now. Defer the RRULE migration (tracked in issue #4) unti
 - Events that use multi-day `by_weekday`, `by_n_weekday`, or `by_month_day` would produce wrong occurrences. None exist today; a generation-time guard logs a warning if one appears, so it surfaces instead of failing silently.
 - Monthly recurrence on days 29–31 can drift (JS date overflow) — same scope, deferred.
 - The feed re-deploys roughly every recurrence interval from the sliding window; the content-diff deploy gate keeps this to a redundant build, not a bad feed.
-- When the migration happens (issue #4): map `recurrence_rule` → `RRULE`, keep "omit canceled" rather than trusting `EXDATE`, make `UNTIL` UTC, emit a `VTIMEZONE` (issue #5), and fixture-test Apple **and** Google subscriptions before shipping.
+- When the migration happens (issue #4): map `recurrence_rule` → `RRULE`, keep "omit canceled" rather than trusting `EXDATE`, make `UNTIL` UTC, and fixture-test Apple **and** Google subscriptions before shipping.

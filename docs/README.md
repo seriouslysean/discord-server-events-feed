@@ -25,15 +25,22 @@ Discord doesn’t provide a built-in way to subscribe to server events in extern
 
 ### 3. **Set Permissions and Invite the Bot**
 
-- The bot needs:
-  - `View Channels`
-  - `Manage Events`
+- The bot needs `View Channels`.
 - Use this URL to invite the bot to your server, replacing `<YOUR_APPLICATION_ID>` with your Client ID:
   ```
-  https://discord.com/oauth2/authorize?client_id=<YOUR_APPLICATION_ID>&permissions=8589935616&scope=bot
+  https://discord.com/oauth2/authorize?client_id=<YOUR_APPLICATION_ID>&permissions=1024&scope=bot
   ```
 
-### 4. **Configure Environment Variables**
+### 4. **Install Dependencies**
+
+- Clone the repository and install dependencies:
+  ```bash
+  git clone https://github.com/YOUR_GITHUB_USERNAME/YOUR_REPOSITORY_NAME.git
+  cd YOUR_REPOSITORY_NAME
+  npm install
+  ```
+
+### 5. **Configure Environment Variables and Run**
 
 - Copy the provided `.env.example` file to `.env`:
   ```bash
@@ -44,32 +51,12 @@ Discord doesn’t provide a built-in way to subscribe to server events in extern
   DSE_DISCORD_GUILD_ID=<YOUR_SERVER_ID>
   DSE_DISCORD_BOT_TOKEN=<YOUR_BOT_TOKEN>
   ```
-
-### 5. **Install Dependencies and Run**
-
-- Clone the repository and install dependencies:
-  ```bash
-  git clone https://github.com/YOUR_GITHUB_USERNAME/YOUR_REPOSITORY_NAME.git
-  cd YOUR_REPOSITORY_NAME
-  npm install
-  ```
 - Run `npm start` to generate the `.ics` file. The `.ics` file will be saved in the `dist` folder.
 
 ## Subscribe to Calendar
 
-1. Publish your main branch as a GitHub Page:
-   - Go to your repository on GitHub.
-   - Click on `Settings`.
-   - Scroll down to the `Pages` section.
-   - Under `Source`, select `main` branch and `/root` folder.
-   - Click `Save`.
-   - **Note:** Ensure your repository is public for GitHub Pages to work.
-
-2. Add the ICS file to your calendar app:
-   - Use the following URL, replacing `YOUR_GITHUB_USERNAME` and `YOUR_REPOSITORY_NAME` with your GitHub username and repository name:
-     ```
-     https://YOUR_GITHUB_USERNAME.github.io/YOUR_REPOSITORY_NAME/dist/events.ics
-     ```
+1. Publish the feed as described in [GitHub Pages Deployment](../README.md#github-pages-deployment). On a free GitHub plan, the repository must be public for GitHub Pages to work.
+2. Add the feed URL from [Usage](../README.md#usage) to your calendar app.
 
 ## References
 

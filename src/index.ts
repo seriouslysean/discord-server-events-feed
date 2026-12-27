@@ -10,11 +10,6 @@ const main = async (): Promise<void> => {
     fetchScheduledEvents(config.discord.guildId),
   ]);
 
-  if (!events?.length) {
-    logger.info("No events found to process.");
-    return;
-  }
-
   // Resolve all distinct channel names concurrently, degrading per-channel on failure.
   const channelIds = [...new Set(events.map((e) => e.channel_id).filter(Boolean) as string[])];
   const channelEntries = await Promise.all(
@@ -35,12 +30,6 @@ const main = async (): Promise<void> => {
     guildName,
     channels,
   });
-  // A calendar needs at least one component (RFC 5545 §3.6), so a feed whose occurrences are all
-  // canceled is handled like a server without events.
-  if (!/^BEGIN:VEVENT/m.test(icsContent)) {
-    logger.info("No events left to publish.");
-    return;
-  }
   await saveICSFile(icsContent);
   await copyPublicAssets();
 

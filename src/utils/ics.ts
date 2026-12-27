@@ -6,6 +6,8 @@ import { logger } from "./logger.js";
 import { DiscordEvent, DiscordEventException } from "../types.js";
 
 const LINE_BREAK = "\r\n";
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 interface EventOccurrence {
   startDate: string;
@@ -238,14 +240,13 @@ const generateRruleEvents = (event: DiscordEvent, now: Date = new Date()): Event
   let currentInstant = localPartsToInstant(currentParts, timezone);
   const occurrences: EventOccurrence[] = [];
 
-  // Fast-forward to the first occurrence at or after now, keeping any that was moved to later.
+  // Occurrences that have started stay listed for a while: without that, one that is running would
+  // disappear. One that was moved counts by its new time.
+  const keepFrom = now.getTime() - config.calendar.pastDays * DAY_MS;
   while (currentInstant < now) {
     const exception = findException(currentInstant);
-    if (
-      exception?.scheduled_start_time &&
-      !exception.is_canceled &&
-      new Date(exception.scheduled_start_time) >= now
-    ) {
+    const start = new Date(exception?.scheduled_start_time ?? currentInstant);
+    if (!exception?.is_canceled && start.getTime() >= keepFrom) {
       occurrences.push(toOccurrence(currentInstant, exception));
     }
     currentParts = advanceParts(currentParts);
@@ -279,10 +280,7 @@ const generateEvent = (
     location = `Channel: ${channels[event.channel_id] || "Unknown Channel"}`;
   }
 
-  // An external event has no channel, so it links to the event itself.
-  const url = event.channel_id
-    ? `https://discord.com/channels/${guildId}/${event.channel_id}`
-    : `https://discord.com/events/${guildId}/${event.id}`;
+  const url = `https://discord.com/events/${guildId}/${event.id}`;
   // Salt with the event id only — startDate (in the hash) already identifies the
   // occurrence. A window-relative index would change the UID as the window slides.
   const uid = generateEventUID(
@@ -310,6 +308,53 @@ const generateEvent = (
     .join(LINE_BREAK);
 };
 
+// UTC offset as iCalendar writes it: ±HHMM
+const formatOffset = (offsetMs: number): string => {
+  const minutes = Math.abs(offsetMs) / MINUTE_MS;
+  return `${offsetMs < 0 ? "-" : "+"}${pad(Math.floor(minutes / 60))}${pad(minutes % 60)}`;
+};
+
+// The VTIMEZONE that TZID refers to (RFC 5545 §3.6.5). Intl tells when the clocks change but not the
+// rule behind it, so every change in these years is listed on its own.
+const generateTimezone = (timezone: string, firstYear: number, lastYear: number): string => {
+  // A day more on each side, because the years are local and these instants are UTC.
+  const start = Date.UTC(firstYear, 0, 1) - DAY_MS;
+  const end = Date.UTC(lastYear + 1, 0, 1) + DAY_MS;
+  const offsetAt = (instant: number): number => tzOffsetMs(new Date(instant), timezone);
+
+  const changes = [{ at: start, from: offsetAt(start), to: offsetAt(start) }];
+  for (let day = start; day < end; day += DAY_MS) {
+    const from = offsetAt(day);
+    const to = offsetAt(day + DAY_MS);
+    if (from === to) continue;
+    let minute = 0;
+    for (let after = DAY_MS / MINUTE_MS; after - minute > 1;) {
+      const middle = Math.floor((minute + after) / 2);
+      if (offsetAt(day + middle * MINUTE_MS) === from) minute = middle;
+      else after = middle;
+    }
+    changes.push({ at: day + (minute + 1) * MINUTE_MS, from, to });
+  }
+
+  const standardOffset = Math.min(...changes.map((change) => change.to));
+  return [
+    "BEGIN:VTIMEZONE",
+    `TZID:${timezone}`,
+    ...changes.flatMap(({ at, from, to }) => {
+      const kind = to === standardOffset ? "STANDARD" : "DAYLIGHT";
+      return [
+        `BEGIN:${kind}`,
+        // The local time of the change, by the clock before it
+        `DTSTART:${formatDateToICS(new Date(at + from), "UTC")}`,
+        `TZOFFSETFROM:${formatOffset(from)}`,
+        `TZOFFSETTO:${formatOffset(to)}`,
+        `END:${kind}`,
+      ];
+    }),
+    "END:VTIMEZONE",
+  ].join(LINE_BREAK);
+};
+
 interface GenerateICSParams {
   events: DiscordEvent[];
   guildId: string;
@@ -332,10 +377,19 @@ export const generateICS = ({
       a.scheduled_start_time.localeCompare(b.scheduled_start_time) || a.id.localeCompare(b.id),
   );
 
-  const allEvents = sortedEvents.flatMap((event) => {
-    const occurrences = generateRruleEvents(event, now);
-    return occurrences.map((occurrence) => generateEvent(event, occurrence, channels, guildId));
-  });
+  const listed = sortedEvents.flatMap((event) =>
+    generateRruleEvents(event, now).map((occurrence) => ({ event, occurrence })),
+  );
+  const allEvents = listed.map(({ event, occurrence }) =>
+    generateEvent(event, occurrence, channels, guildId),
+  );
+
+  const { timezone } = config.calendar;
+  const years = listed.length
+    ? listed.flatMap(({ occurrence }) =>
+        [occurrence.startDate, occurrence.endDate].map((date) => Number(date.slice(0, 4))),
+      )
+    : [getLocalParts(now, timezone).year];
 
   const headerLines = [
     "BEGIN:VCALENDAR",
@@ -344,12 +398,17 @@ export const generateICS = ({
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeICSText(guildName)}`,
-    `X-WR-TIMEZONE:${config.calendar.timezone}`,
+    `X-WR-TIMEZONE:${timezone}`,
     `X-APPLE-CALENDAR-COLOR:${config.calendar.hexColor}`,
     "X-PUBLISHED-TTL:PT1H",
   ].map(foldLine);
 
-  return [...headerLines, ...allEvents, "END:VCALENDAR"].join(LINE_BREAK);
+  return [
+    ...headerLines,
+    generateTimezone(timezone, Math.min(...years), Math.max(...years)),
+    ...allEvents,
+    "END:VCALENDAR",
+  ].join(LINE_BREAK);
 };
 
 export const saveICSFile = async (icsContent: string): Promise<void> => {

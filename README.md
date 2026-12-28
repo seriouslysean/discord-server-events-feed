@@ -7,6 +7,7 @@ A simple utility to generate an ICS calendar feed from Discord server scheduled 
 - Fetches scheduled events from a Discord server via the Discord API
 - Generates a standard ICS file compatible with most calendar apps
 - Handles recurring events with exceptions
+- Keeps the past occurrences of a recurring event for 90 days
 - Deploys automatically to GitHub Pages
 
 ## Setup

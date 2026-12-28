@@ -9,6 +9,7 @@ vi.mock("../config.js", () => ({
       timezone: "America/New_York",
       defaultEventDurationMs: 4 * 60 * 60 * 1000,
       maxRruleEvents: 15,
+      pastDays: 90,
     },
     output: {
       filePath: "./dist/events.ics",
@@ -81,6 +82,7 @@ describe("generateICS", () => {
     expect(icsContent).toContain("DTEND;TZID=America/New_York:20251225T070000");
     // DTSTAMP must be UTC (RFC 5545), derived from the start instant — not floating-local.
     expect(icsContent).toContain("DTSTAMP:20251225T100000Z");
+    expect(icsContent).toContain("URL:https://discord.com/events/guild123/event-id");
     expect(icsContent).not.toContain("DTSTAMP:20251225T050000");
     expect(icsContent).toContain("END:VEVENT");
     expect(icsContent).toContain("END:VCALENDAR");
@@ -133,31 +135,61 @@ describe("generateICS", () => {
     expect(icsContent).toContain("DTSTART;TZID=America/New_York:20251208T040000");
   });
 
-  it("should skip past recurring events", () => {
-    const event = createMockEvent({
-      name: "Weekly Event",
-      scheduled_start_time: "2025-11-01T09:00:00.000Z",
-      scheduled_end_time: "2025-11-01T10:00:00.000Z",
-      recurrence_rule: {
-        start: "2025-11-01T09:00:00.000Z", // Started a month ago
-        frequency: 2, // Weekly
-        interval: 1,
-      },
-    });
-
+  it("keeps the running occurrence and those of the last 90 days", () => {
     const icsContent = generateICS({
-      events: [event],
+      events: [
+        createMockEvent({
+          recurrence_rule: { start: "2025-06-02T09:00:00.000Z", frequency: 2, interval: 1 },
+        }),
+      ],
       guildId: TEST_GUILD_ID,
       guildName: TEST_GUILD_NAME,
-      channels: { [TEST_CHANNEL_ID]: "Weekly Channel" },
+      channels: { [TEST_CHANNEL_ID]: TEST_CHANNEL_NAME },
+      now: new Date("2025-12-01T10:30:00.000Z"), // half an hour into that day's occurrence
+    });
+
+    const starts = [...icsContent.matchAll(/DTSTART;TZID=\S+?:(\S+)/g)].map((m) => m[1]);
+    // The occurrence of 2025-09-01 started 91 days ago.
+    expect(starts[0]).toBe("20250908T050000");
+    expect(starts).toContain("20251201T050000");
+  });
+
+  it("publishes a valid calendar when no events are left", () => {
+    const icsContent = generateICS({
+      events: [],
+      guildId: TEST_GUILD_ID,
+      guildName: TEST_GUILD_NAME,
+      channels: {},
       now: TEST_NOW,
     });
 
-    // Should NOT contain November dates (they're in the past)
-    expect(icsContent).not.toMatch(/DTSTART;TZID=America\/New_York:202510/);
-    expect(icsContent).not.toMatch(/DTSTART;TZID=America\/New_York:202511/);
-    // Should contain December dates (future from TEST_NOW)
-    expect(icsContent).toMatch(/DTSTART;TZID=America\/New_York:202512/);
+    // A calendar needs at least one component (RFC 5545 §3.6): here the timezone, with the clock
+    // changes of the current year.
+    const lines = icsContent.split("\r\n");
+    const timezone = lines.slice(
+      lines.indexOf("BEGIN:VTIMEZONE"),
+      lines.indexOf("END:VTIMEZONE") + 1,
+    );
+    expect(timezone).toEqual([
+      "BEGIN:VTIMEZONE",
+      "TZID:America/New_York",
+      "BEGIN:STANDARD",
+      "DTSTART:20241230T190000",
+      "TZOFFSETFROM:-0500",
+      "TZOFFSETTO:-0500",
+      "END:STANDARD",
+      "BEGIN:DAYLIGHT",
+      "DTSTART:20250309T020000",
+      "TZOFFSETFROM:-0500",
+      "TZOFFSETTO:-0400",
+      "END:DAYLIGHT",
+      "BEGIN:STANDARD",
+      "DTSTART:20251102T020000",
+      "TZOFFSETFROM:-0400",
+      "TZOFFSETTO:-0500",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+    ]);
   });
 
   describe("timezone conversion", () => {
@@ -305,7 +337,7 @@ describe("DST-safe recurrence", () => {
     });
 
     const times = extractStartTimes(ics);
-    expect(times).toHaveLength(15);
+    expect(times).toHaveLength(16); // the one of Oct 15 has passed
     expect(times.every((t) => t === "123000")).toBe(true);
   });
 
@@ -408,12 +440,20 @@ describe("DST-safe recurrence", () => {
     {
       name: "a moved occurrence replaces the one it was, not the nearest one",
       exception: { original: "2025-12-01T09:00:00.000Z", start: "2025-12-07T09:00:00.000Z" },
-      listed: ["20251207T040000/20251207T060000", "20251208T040000/20251208T060000"],
+      listed: [
+        "20251124T040000/20251124T060000",
+        "20251207T040000/20251207T060000",
+        "20251208T040000/20251208T060000",
+      ],
     },
     {
       name: "an occurrence made longer ends at its new time",
       exception: { original: "2025-12-01T09:00:00.000Z", end: "2025-12-01T12:00:00.000Z" },
-      listed: ["20251201T040000/20251201T070000", "20251208T040000/20251208T060000"],
+      listed: [
+        "20251124T040000/20251124T060000",
+        "20251201T040000/20251201T070000",
+        "20251208T040000/20251208T060000",
+      ],
     },
     {
       name: "a cancellation counts when the series starts in the hour that happens twice",
@@ -445,7 +485,8 @@ describe("DST-safe recurrence", () => {
     });
 
     const times = [...ics.matchAll(/DTSTART;TZID=\S+?:(\S+)\s+DTEND;TZID=\S+?:(\S+)/g)];
-    expect(times.slice(0, listed.length).map((m) => `${m[1]}/${m[2]}`)).toEqual(listed);
+    const fromLastWeek = times.filter((m) => m[1] >= "20251124");
+    expect(fromLastWeek.slice(0, listed.length).map((m) => `${m[1]}/${m[2]}`)).toEqual(listed);
   });
 
   it("warns when a recurrence uses an unsupported field (multi-day by_weekday)", () => {

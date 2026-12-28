@@ -17,6 +17,7 @@ export const config = {
     timezone: process.env.DSE_CALENDAR_TIMEZONE ?? "America/New_York",
     defaultEventDurationMs: 4 * 60 * 60 * 1000, // 4 hours
     maxRruleEvents: 15,
+    pastDays: 90, // how long a recurring event's past occurrences stay in the feed
   },
   output: {
     filePath: "./dist/events.ics",

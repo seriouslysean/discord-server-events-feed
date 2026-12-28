@@ -6,7 +6,7 @@ Guidance for AI coding agents working in this repository. Human-facing setup liv
 
 Discord Server Events Feed generates an ICS (iCalendar) file from a Discord server's scheduled events. Users subscribe to the published feed URL in any calendar app.
 
-**Stack:** TypeScript 6 · Node.js 24+ · ES modules · Vitest. Zero runtime dependencies (native `fetch` + `--env-file`).
+**Stack:** TypeScript 7 · Node.js 24+ · ES modules · Vitest. Zero runtime dependencies (native `fetch` + `--env-file`).
 
 ## Commands
 
@@ -36,7 +36,7 @@ Discord API → fetchScheduledEvents() → generateICS() → dist/events.ics →
 - **src/index.ts** — orchestration: fetches guild + events concurrently, resolves channel names in parallel, generates ICS, writes `dist/`.
 - **src/utils/discord.ts** — Discord REST client (native `fetch`): bot auth, in-memory name caching, 429 retry honoring `retry-after`.
 - **src/utils/ics.ts** — RFC 5545 ICS generation: `generateICS`, recurrence expansion, DST-safe timezone formatting, text escaping + 75-octet line folding, MD5 deterministic UIDs.
-- **src/utils/logger.ts** — `[DSEF]`-prefixed console wrapper (`info` / `error`).
+- **src/utils/logger.ts** — `[DSEF]`-prefixed console wrapper (`info` / `warn` / `error`).
 
 ## Conventions & invariants
 
@@ -48,7 +48,7 @@ Discord API → fetchScheduledEvents() → generateICS() → dist/events.ics →
 
 ## Known limitations
 
-Recurrence expansion uses only `frequency` + `interval`, plus per-occurrence exceptions (rescheduled and canceled). Not yet applied: `by_weekday` (multi-day-per-week), `by_n_weekday`, `by_month_day`, `count`, and `end`; monthly recurrence on days 29–31 can drift into the next month. The feed lists the next 15 occurrences and those of the last 90 days. Past ones are worked out from the series as it is now, so one whose cancellation or new time Discord no longer returns shows at its planned time, and a finished one-time event is gone, because Discord stops returning it. The current server's events don't exercise these, and an event that does logs a warning at generation time. The decision to keep pre-expansion (and when to revisit) is recorded in [docs/adr/0001-recurrence-pre-expansion-vs-rrule.md](docs/adr/0001-recurrence-pre-expansion-vs-rrule.md); the migration is tracked in issue #4. A recurring event anchored exactly inside the spring-forward gap hour (2–3 AM) resolves to an adjacent valid time. Only HTTP 429 is retried — transient 5xx and hung requests are not (the Actions job timeout is the backstop).
+Recurrence expansion uses only `frequency` + `interval`, plus per-occurrence exceptions (rescheduled and canceled). Not yet applied: `by_weekday` (multi-day-per-week), `by_n_weekday`, `by_month_day`, `by_month`, `by_year_day`, `count`, and `end`; monthly recurrence on days 29–31 can drift into the next month. The feed lists the next 15 occurrences and those of the last 90 days. Past ones are worked out from the series as it is now, so one whose cancellation or new time Discord no longer returns shows at its planned time, and a finished one-time event is gone, because Discord stops returning it. The current server's events don't exercise these, and an event that does logs a warning at generation time. The decision to keep pre-expansion (and when to revisit) is recorded in [docs/adr/0001-recurrence-pre-expansion-vs-rrule.md](docs/adr/0001-recurrence-pre-expansion-vs-rrule.md); the migration is tracked in issue #4. A recurring event anchored exactly inside the spring-forward gap hour (2–3 AM) resolves to an adjacent valid time. Only HTTP 429 is retried — transient 5xx and hung requests are not (the Actions job timeout is the backstop).
 
 ## Environment variables
 
@@ -76,13 +76,13 @@ This repo is developed with [Jujutsu (jj)](https://jj-vcs.github.io/jj/) colocat
 
 ## Deployment
 
-`.github/workflows/generate-feed.yml` runs every 6 hours:
+`.github/workflows/generate-feed.yml` runs every 6 hours, after every push to `main`, and by hand:
 
 1. Generates the ICS feed with Discord secrets.
 2. Detects whether the feed differs from the currently-published one (fetches the live Pages URL; a missing or failed fetch counts as changed).
 3. Deploys `dist/` to GitHub Pages **only when the content changed**.
 
-`keep-alive.yml` re-enables the scheduled workflows through the API bimonthly, so GitHub doesn't disable them after 60 days of no repository activity. It makes no commit: the ruleset refuses direct commits to `main`.
+`keep-alive.yml` re-enables the scheduled workflows through the API on the 1st and 21st of every other month, so GitHub doesn't disable them after 60 days of no repository activity. It makes no commit: the ruleset refuses direct commits to `main`.
 
 ## Commits & PRs
 
